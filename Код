@@ -1,0 +1,349 @@
+import os  # Для роботи з файловою системою
+import datetime  # Для дат
+import tkinter as tk  # GUI
+from tkinter import messagebox, filedialog, simpledialog, ttk  # Діалоги, стилі
+from tkinter.scrolledtext import ScrolledText  # Текстове поле з прокруткою
+from tkinter import font  # Шрифти
+
+
+class FileManager:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Простий Файловий Менеджер")  # Заголовок
+        self.root.geometry("900x700")  # Більший розмір
+        self.root.resizable(True, True)  # Адаптивне
+        self.current_path = os.getcwd()  # Початкова директорія
+        self.log_file = "file_operations.txt"  # Логи
+        self.current_theme = "light"  # Початкова тема
+
+        # Словники кольорів
+        self.themes = {
+            "light": {
+                "bg": "#f0f0f0", "fg": "#000000",
+                "button_bg": "#4da6ff", "button_fg": "#ffffff",
+                "entry_bg": "#ffffff", "entry_fg": "#000000",
+                "list_bg": "#ffffff", "list_fg": "#000000",
+                "text_bg": "#ffffff", "text_fg": "#000000",
+                "frame_bg": "#e6e6e6"
+            },
+            "dark": {
+                "bg": "#1e1e1e", "fg": "#ffffff",
+                "button_bg": "#004080", "button_fg": "#ffffff",
+                "entry_bg": "#333333", "entry_fg": "#ffffff",
+                "list_bg": "#2b2b2b", "list_fg": "#ffffff",
+                "text_bg": "#2b2b2b", "text_fg": "#ffffff",
+                "frame_bg": "#121212"
+            }
+        }
+
+        # Стилі для закруглених елементів
+        self.style = ttk.Style()
+        self.style.theme_use('clam')
+        self.style.configure("Custom.TFrame", background=self.themes["light"]["frame_bg"])
+        self.style.configure("TButton", padding=10, relief="flat", font=("Arial", 10, "bold"))
+        self.style.configure("TLabel", font=("Arial", 10, "bold"))
+        self.style.configure("TEntry", padding=5)
+
+        # Головний фрейм
+        self.main_frame = ttk.Frame(root, padding=20, style="Custom.TFrame")
+        self.main_frame.pack(fill=tk.BOTH, expand=True)
+
+        # Фрейм шляху
+        self.path_frame = ttk.Frame(self.main_frame, style="Custom.TFrame")
+        self.path_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=10)
+
+        self.path_label = ttk.Label(self.path_frame, text="Шлях:")
+        self.path_label.pack(side=tk.LEFT, padx=10)
+
+        self.path_entry = ttk.Entry(self.path_frame, width=60)
+        self.path_entry.insert(0, self.current_path)
+        self.path_entry.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=10)
+
+        self.browse_button = ttk.Button(self.path_frame, text="Вибрати 📁", command=self.browse_directory)
+        self.browse_button.pack(side=tk.LEFT, padx=10)
+        self.add_tooltip(self.browse_button, "Вибрати директорію")
+
+        self.up_button = ttk.Button(self.path_frame, text="Вгору ⬆", command=self.go_up)
+        self.up_button.pack(side=tk.LEFT, padx=10)
+        self.add_tooltip(self.up_button, "Перейти вгору")
+
+        self.update_button = ttk.Button(self.path_frame, text="Оновити 🔄", command=self.update_file_list)
+        self.update_button.pack(side=tk.LEFT, padx=10)
+        self.add_tooltip(self.update_button, "Оновити список")
+
+        self.theme_button = ttk.Button(self.path_frame, text="Змінити тему 🌗", command=self.switch_theme)
+        self.theme_button.pack(side=tk.RIGHT, padx=10)
+        self.add_tooltip(self.theme_button, "Перемкнути тему")
+
+        # Фрейм списку
+        self.list_frame = ttk.Frame(self.main_frame, style="Custom.TFrame")
+        self.list_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
+
+        self.file_listbox = tk.Listbox(self.list_frame, width=50, height=20, font=("Arial", 11))
+        self.file_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.file_listbox.bind('<<ListboxSelect>>', self.show_file_info)
+
+        scrollbar = ttk.Scrollbar(self.list_frame, orient="vertical", command=self.file_listbox.yview)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.file_listbox.config(yscrollcommand=scrollbar.set)
+
+        # Фрейм інформації
+        self.info_frame = ttk.Frame(self.main_frame, style="Custom.TFrame")
+        self.info_frame.grid(row=1, column=1, sticky="nsew", padx=10, pady=10)
+
+        self.info_label = ttk.Label(self.info_frame, text="Інформація про файл:", wraplength=400, justify="left")
+        self.info_label.pack(pady=10, anchor="w")
+
+        self.preview_text = ScrolledText(self.info_frame, width=50, height=20, wrap=tk.WORD, font=("Arial", 11))
+        self.preview_text.pack(fill=tk.BOTH, expand=True)
+
+        # Фрейм кнопок
+        self.buttons_frame = ttk.Frame(self.main_frame, style="Custom.TFrame")
+        self.buttons_frame.grid(row=2, column=0, columnspan=2, sticky="ew", pady=10)
+
+        self.create_folder_button = ttk.Button(self.buttons_frame, text="Створити папку 📂", command=self.create_folder)
+        self.create_folder_button.pack(side=tk.LEFT, padx=20)
+        self.add_tooltip(self.create_folder_button, "Створити папку")
+
+        self.delete_button = ttk.Button(self.buttons_frame, text="Видалити 🗑", command=self.delete_item)
+        self.delete_button.pack(side=tk.LEFT, padx=20)
+        self.add_tooltip(self.delete_button, "Видалити елемент")
+
+        self.rename_button = ttk.Button(self.buttons_frame, text="Перейменувати ✏", command=self.rename_item)
+        self.rename_button.pack(side=tk.LEFT, padx=20)
+        self.add_tooltip(self.rename_button, "Перейменувати елемент")
+
+        # Фрейм пошуку
+        self.search_frame = ttk.Frame(self.main_frame, style="Custom.TFrame")
+        self.search_frame.grid(row=3, column=0, columnspan=2, sticky="ew", pady=10)
+
+        self.search_label = ttk.Label(self.search_frame, text="Пошук 🔍:")
+        self.search_label.pack(side=tk.LEFT, padx=10)
+
+        self.search_entry = ttk.Entry(self.search_frame, width=60)
+        self.search_entry.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=10)
+        self.search_entry.bind('<KeyRelease>', self.search_files)
+        self.add_tooltip(self.search_entry, "Введіть для пошуку")
+
+        # Grid налаштування
+        self.main_frame.columnconfigure(0, weight=1)
+        self.main_frame.columnconfigure(1, weight=1)
+        self.main_frame.rowconfigure(1, weight=1)
+
+        self.apply_theme()  # Застосувати тему
+        self.update_file_list()  # Оновити список
+
+    def apply_theme(self):
+        """Застосування теми через стилі"""
+        theme = self.themes[self.current_theme]
+
+        # Root bg
+        self.root.configure(bg=theme["bg"])
+
+        # Стилі для фреймів, лейблів тощо
+        self.style.configure("Custom.TFrame", background=theme["frame_bg"])
+        self.style.configure("TLabel", background=theme["frame_bg"], foreground=theme["fg"])
+        self.style.configure("TButton", background=theme["button_bg"], foreground=theme["button_fg"])
+        self.style.map("TButton", background=[('active', theme["button_bg"])])
+        self.style.configure("TEntry", fieldbackground=theme["entry_bg"], foreground=theme["entry_fg"])
+
+        # Прямі конфіги для tk віджетів
+        self.file_listbox.configure(bg=theme["list_bg"], fg=theme["list_fg"])
+        self.preview_text.configure(bg=theme["text_bg"], fg=theme["text_fg"])
+
+    def switch_theme(self):
+        """Перемикання теми"""
+        self.current_theme = "dark" if self.current_theme == "light" else "light"
+        self.apply_theme()
+        self.log_operation(f"Змінено тему на {self.current_theme}")
+
+    def add_tooltip(self, widget, text):
+        """Підказка"""
+        tooltip = tk.Toplevel(self.root)
+        tooltip.wm_overrideredirect(True)
+        tooltip.withdraw()
+        label = tk.Label(tooltip, text=text, background="#ffffe0", relief="solid", borderwidth=1, padx=8, pady=4,
+                         font=("Arial", 9))
+        label.pack()
+
+        def show_tooltip(event):
+            x, y = event.widget.winfo_pointerxy()
+            tooltip.wm_geometry(f"+{x + 15}+{y + 15}")
+            tooltip.deiconify()
+
+        def hide_tooltip(event):
+            tooltip.withdraw()
+
+        widget.bind("<Enter>", show_tooltip)
+        widget.bind("<Leave>", hide_tooltip)
+
+    def log_operation(self, operation, success=True, error=None):
+        """Логування"""
+        try:
+            with open(self.log_file, 'a', encoding='utf-8') as log:
+                timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                status = "Успіх" if success else "Помилка"
+                msg = f"{timestamp} - {status}: {operation}"
+                if error:
+                    msg += f" (Деталі: {error})"
+                log.write(msg + "\n")
+        except Exception as e:
+            messagebox.showerror("Помилка логування", f"Не вдалося логувати: {e}")
+
+    def browse_directory(self):
+        """Вибір директорії"""
+        try:
+            dir_path = filedialog.askdirectory(initialdir=self.current_path)
+            if dir_path:
+                self.path_entry.delete(0, tk.END)
+                self.path_entry.insert(0, dir_path)
+                self.update_file_list()
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Помилка вибору: {e}")
+            self.log_operation("Вибір директорії", success=False, error=e)
+
+    def go_up(self):
+        """Вгору"""
+        try:
+            parent = os.path.dirname(self.current_path)
+            if parent != self.current_path:
+                self.path_entry.delete(0, tk.END)
+                self.path_entry.insert(0, parent)
+                self.update_file_list()
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Помилка навігації: {e}")
+            self.log_operation("Навігація вгору", success=False, error=e)
+
+    def update_file_list(self):
+        """Оновлення списку"""
+        try:
+            self.current_path = self.path_entry.get().strip()
+            if not self.current_path or not os.path.isdir(self.current_path):
+                raise ValueError("Невірний шлях")
+            self.file_listbox.delete(0, tk.END)
+            files = sorted(os.listdir(self.current_path))
+            for file in files:
+                self.file_listbox.insert(tk.END, file)
+            self.log_operation(f"Оновлено список у {self.current_path}")
+        except ValueError as ve:
+            messagebox.showwarning("Валідація", str(ve))
+            self.log_operation("Оновлення", success=False, error=ve)
+        except PermissionError as pe:
+            messagebox.showerror("Доступ", "Немає прав")
+            self.log_operation("Оновлення", success=False, error=pe)
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Доступ: {e}")
+            self.log_operation("Оновлення", success=False, error=e)
+
+    def show_file_info(self, event):
+        """Інформація та перегляд"""
+        try:
+            selected = self.file_listbox.curselection()
+            if not selected:
+                return
+            file_name = self.file_listbox.get(selected[0])
+            file_path = os.path.join(self.current_path, file_name)
+            if os.path.exists(file_path):
+                if os.path.isfile(file_path):
+                    size = os.path.getsize(file_path)
+                    mod_time = datetime.datetime.fromtimestamp(os.path.getmtime(file_path)).strftime(
+                        "%Y-%m-%d %H:%M:%S")
+                    self.info_label.config(text=f"Файл: {file_name}\nРозмір: {size} байт\nЗмінено: {mod_time}")
+                    self.preview_text.delete(1.0, tk.END)
+                    if file_name.lower().endswith('.txt'):
+                        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                            content = f.read()[:2000]
+                            self.preview_text.insert(tk.END, content)
+                else:
+                    self.info_label.config(text=f"Папка: {file_name}")
+                    self.preview_text.delete(1.0, tk.END)
+            else:
+                raise FileNotFoundError("Не знайдено")
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Перегляд: {e}")
+            self.log_operation("Перегляд", success=False, error=e)
+
+    def create_folder(self):
+        """Створення папки"""
+        try:
+            folder_name = simpledialog.askstring("Створити папку", "Назва папки (без спецсимволів):")
+            if not folder_name or any(c in folder_name for c in r'\/:*?"<>|'):
+                raise ValueError("Недійсна назва")
+            new_path = os.path.join(self.current_path, folder_name)
+            if os.path.exists(new_path):
+                raise ValueError("Вже існує")
+            os.mkdir(new_path)
+            self.update_file_list()
+            self.log_operation(f"Створено: {new_path}")
+            messagebox.showinfo("Успіх", "Папку створено!")
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Створення: {e}")
+            self.log_operation("Створення", success=False, error=e)
+
+    def delete_item(self):
+        """Видалення"""
+        try:
+            selected = self.file_listbox.curselection()
+            if not selected:
+                raise ValueError("Виберіть елемент")
+            item_name = self.file_listbox.get(selected[0])
+            item_path = os.path.join(self.current_path, item_name)
+            confirm = messagebox.askyesno("Підтвердити", f"Видалити '{item_name}'?")
+            if confirm:
+                if os.path.isdir(item_path):
+                    if os.listdir(item_path):
+                        raise ValueError("Папка не порожня")
+                    os.rmdir(item_path)
+                else:
+                    os.remove(item_path)
+                self.update_file_list()
+                self.log_operation(f"Видалено: {item_path}")
+                messagebox.showinfo("Успіх", "Видалено!")
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Видалення: {e}")
+            self.log_operation("Видалення", success=False, error=e)
+
+    def rename_item(self):
+        """Перейменування"""
+        try:
+            selected = self.file_listbox.curselection()
+            if not selected:
+                raise ValueError("Виберіть елемент")
+            old_name = self.file_listbox.get(selected[0])
+            old_path = os.path.join(self.current_path, old_name)
+            new_name = simpledialog.askstring("Перейменувати", "Нова назва:", initialvalue=old_name)
+            if not new_name or new_name == old_name or any(c in new_name for c in r'\/:*?"<>|'):
+                raise ValueError("Недійсна назва")
+            new_path = os.path.join(self.current_path, new_name)
+            if os.path.exists(new_path):
+                raise ValueError("Вже існує")
+            os.rename(old_path, new_path)
+            self.update_file_list()
+            self.log_operation(f"Перейменовано {old_path} на {new_path}")
+            messagebox.showinfo("Успіх", "Перейменовано!")
+        except Exception as e:
+            messagebox.showerror("Помилка", f"Перейменування: {e}")
+            self.log_operation("Перейменування", success=False, error=e)
+
+    def search_files(self, event):
+        """Пошук"""
+        try:
+            query = self.search_entry.get().lower().strip()
+            self.file_listbox.delete(0, tk.END)
+            if not query:
+                self.update_file_list()
+                return
+            files = os.listdir(self.current_path)
+            matching = [f for f in files if query in f.lower()]
+            for file in sorted(matching):
+                self.file_listbox.insert(tk.END, file)
+        except Exception as e:
+            messagebox.showerror("Пошук", f"{e}")
+            self.log_operation("Пошук", success=False, error=e)
+
+
+# Запуск
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = FileManager(root)
+    root.mainloop()
